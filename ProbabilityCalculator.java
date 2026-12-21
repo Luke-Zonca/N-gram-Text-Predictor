@@ -14,6 +14,7 @@ public class ProbabilityCalculator{
 	/**
 	 * probability takes in a list of strings and what data type was used to get the data,
 	 * then loops though and finds the three most likely next words printing them to the user with the probability that there correct.
+	 * Words with the same count are ranked alphabetically, matching mostFrequent.
 	 * 
 	 * @param words the ArrayList of words we look though to find the most frequent
 	 * @param dataType the type of N-Gram we used
@@ -40,7 +41,7 @@ public class ProbabilityCalculator{
 
 	        for (String word : counts.keySet()) {
 	            int count = counts.get(word);
-	            if (count > bestCount) {
+	            if (count > bestCount || (count == bestCount && word.compareTo(bestWord) < 0)) {
 	                bestWord = word;
 	                bestCount = count;
 	            }

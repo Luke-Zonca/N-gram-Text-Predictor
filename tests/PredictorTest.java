@@ -1,16 +1,20 @@
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * JUnit 5 tests for the P2.1 n-gram predictor: TextProcessor, NGramModel,
- * and Predictor.predictNextWord. Uses the milestone-check texts inline.
+ * ProbabilityCalculator.mostFrequent, and Predictor's predictNextWord and evaluation. Uses the milestone-check texts inline.
  */
 class PredictorTest {
 
@@ -22,6 +26,8 @@ class PredictorTest {
     static List<List<String>> all;
     static HashMap<String, List<String>> bi;
     static HashMap<String, List<String>> tri;
+    static HashMap<String, List<String>> four;
+    static HashMap<String, List<String>> five;
 
     static List<List<String>> sentencesOf(String text) {
         return TextProcessor.tokensToSentances(TextProcessor.tokenize(text));
@@ -36,6 +42,8 @@ class PredictorTest {
         NGramModel model = new NGramModel();
         bi = model.biGramMap(all);
         tri = model.triGramMap(all);
+        four = model.fourGramMap(all);
+        five = model.fiveGramMap(all);
     }
 
     static int count(HashMap<String, List<String>> map, String key, String word) {
@@ -43,8 +51,37 @@ class PredictorTest {
         return list == null ? 0 : Collections.frequency(list, word);
     }
 
+    /** Runs an action and returns everything it printed to System.out. */
+    static String outputOf(Runnable action) {
+        PrintStream original = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(captured, true));
+        try {
+            action.run();
+        } finally {
+            System.setOut(original);
+        }
+        return captured.toString();
+    }
+
+    /** Returns the top-ranked word predictNextWord prints, or null if it has no prediction. */
     static String predict(String input) {
-        return Predictor.predictNextWord(input, bi, tri);
+        String output = outputOf(() -> Predictor.predictNextWord(input, bi, tri, four, five));
+        if (output.trim().equals("No prediction available.")) return null;
+        Matcher m = Pattern.compile("^1\\. (\\S+) \\(").matcher(output);
+        assertTrue(m.find(), "unexpected output: " + output);
+        return m.group(1);
+    }
+
+    /** Trains on one text, evaluates on another, and checks the printed report. */
+    static void assertEvaluation(String train, String test, int predictions, double triPercent, double biPercent) {
+        NGramModel model = new NGramModel();
+        List<List<String>> trained = sentencesOf(train);
+        String expected = String.format("Predictions made: %d%n"
+                + "Accuracy (trigram with fallback): %.1f%%%n"
+                + "Accuracy (bigram only): %.1f%%%n", predictions, triPercent, biPercent);
+        assertEquals(expected, outputOf(() -> Predictor.evaluation(new ArrayList<>(sentencesOf(test)),
+                model.biGramMap(trained), model.triGramMap(trained))));
     }
 
     //TextProcessor
@@ -62,8 +99,8 @@ class PredictorTest {
     }
 
     @Test
-    void tokenizeDropsDigitsCommasAndQuotes() {
-        assertEquals(Arrays.asList("who", "jumps", "over", "logs"),
+    void tokenizeDropsDigitsAndQuotesButKeepsCommas() {
+        assertEquals(Arrays.asList("who", "jumps", ",", "over", "logs"),
                 TextProcessor.tokenize("\"Who jumps,\" over 2 logs"));
     }
 
@@ -85,11 +122,11 @@ class PredictorTest {
     }
 
     @Test
-    void selfCheckHas11SentencesAnd49Tokens() {
+    void selfCheckHas11SentencesAnd50Tokens() {
         assertEquals(11, all.size());
         int total = 0;
         for (List<String> s : all) total += s.size() - 1;
-        assertEquals(49, total);
+        assertEquals(50, total);
     }
 
     //NGramModel
@@ -135,8 +172,11 @@ class PredictorTest {
 
     @Test
     void tiesBreakAlphabetically() {
-        assertEquals("can't", predict("the red fox")); // can't vs jumps
-        assertEquals(".", predict("the owl"));         // four-way tie
+        ProbabilityCalculator calc = new ProbabilityCalculator();
+        assertEquals("can't", calc.mostFrequent(tri.get("red fox"))); // can't vs jumps
+        assertEquals(".", calc.mostFrequent(tri.get("the owl")));     // four-way tie
+        assertEquals("can't", predict("the red fox"));
+        assertEquals(".", predict("the owl"));
     }
 
     @Test
@@ -166,5 +206,33 @@ class PredictorTest {
     void unknownWordsAndFileBoundaryGiveNoPrediction() {
         assertNull(predict("zebra"));
         assertNull(predict("owl sleeps"));
+    }
+
+    //evaluation
+
+    @Test
+    void evaluationScoresEveryWordIncludingTheFirst() {
+        assertEvaluation("The fox runs.", "The fox runs.", 4, 100, 100);
+        assertEvaluation("Go.", "Go.", 2, 100, 100);
+    }
+
+    @Test
+    void evaluationScoresBothModelsOnTheSameWord() {
+        // only the word after "b" differs: bigram says d, trigram "a b" says c
+        assertEvaluation("a b c. x b d. y b d.", "a b c.", 4, 100, 75);
+    }
+
+    @Test
+    void evaluationCountsMissingPredictionAsMissForThatModelOnly() {
+        // zebra is a wrong guess and fox has no prediction; runs and . are still scored
+        assertEvaluation("The fox runs.", "Zebra fox runs.", 4, 50, 50);
+        // no trigram or fallback prediction for the last word must not drop the bigram hit on "go"
+        assertEvaluation("Go home.", "Go zebra.", 3, 100.0 / 3, 100.0 / 3);
+    }
+
+    @Test
+    void evaluationWithNoSentencesHasNothingToCompare() {
+        assertEquals("nothing to compare", outputOf(() ->
+                Predictor.evaluation(new ArrayList<>(), bi, tri)).trim());
     }
 }

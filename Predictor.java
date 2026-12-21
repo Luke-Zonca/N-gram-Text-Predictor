@@ -184,22 +184,23 @@ public class Predictor{
 		int triAccuracy = 0;
 		int wordCount = 0;
 		for (List<String> s: fileSentences){
-		    for (int w = 0; w < s.size() - 2; w++){
-		    	if (s.get(w) == null) continue;
+		    // w is the word being predicted; index 0 is the <s> marker, so start at 1
+		    for (int w = 1; w < s.size(); w++){
+		    	String actual = s.get(w);
 		    	wordCount++;
 
-		    	String triContext = s.get(w) + " " + s.get(w + 1);
-		    	String triPredict = triPrediction(triContext, tri, bi);
-		    	if (triPredict == null) continue;
-		    	if (triPredict.equals(s.get(w + 2))){
-		    		triAccuracy++;
-
+		    	String biPredict = biPrediction(s.get(w - 1), bi);
+		    	if (actual.equals(biPredict)){
+		    		biAccuracy++;
 		    	}
 
-		    	String biPredict = biPrediction(s.get(w), bi);
-		    	if (biPredict == null) continue;
-		    	if (biPredict.equals(s.get(w + 1))){
-		    		biAccuracy++;
+		    	// the first word only has <s> before it, so the trigram falls back to the bigram
+		    	String triPredict = biPredict;
+		    	if (w >= 2){
+		    		triPredict = triPrediction(s.get(w - 2) + " " + s.get(w - 1), tri, bi);
+		    	}
+		    	if (actual.equals(triPredict)){
+		    		triAccuracy++;
 		    	}
 		    }
 		}
